@@ -108,6 +108,16 @@ def _apply_token_http_auth(mcp: Any, host: str) -> None:
     "(code, review, ci, issues, release, admin; default: all)",
 )
 @click.option(
+    "--tools",
+    envvar="MCP_TOOLS",
+    help="Comma list of tool names to expose, as in tools/list (default: all the toolsets allow)",
+)
+@click.option(
+    "--exclude-tools",
+    envvar="MCP_EXCLUDE_TOOLS",
+    help="Comma list of tool names to hide, as in tools/list; applied after --tools",
+)
+@click.option(
     "--auth",
     type=click.Choice(["token", "oauth"]),
     envvar="GITLAB_AUTH",
@@ -124,6 +134,8 @@ def main(
     gitlab_token: str | None,
     read_only: bool,
     toolsets: str | None,
+    tools: str | None,
+    exclude_tools: str | None,
     auth: str,
 ) -> None:
     """Run the GitLab MCP server. Subcommands: auth."""
@@ -147,6 +159,10 @@ def main(
     # of the startup config so an unknown group is one clear line and exit 2.
     if toolsets:
         os.environ["MCP_TOOLSETS"] = toolsets
+    if tools:
+        os.environ["MCP_TOOLS"] = tools
+    if exclude_tools:
+        os.environ["MCP_EXCLUDE_TOOLS"] = exclude_tools
     os.environ["GITLAB_AUTH"] = auth
 
     if auth == "oauth" and transport != "streamable-http":
@@ -170,7 +186,7 @@ def main(
 
     from .config import GitLabConfig
     from .servers import prompts, resources  # noqa: F401 — registers decorators
-    from .servers.gitlab import mcp, parse_toolsets
+    from .servers.gitlab import mcp, parse_toolsets, validate_tool_selection
 
     # Validate configuration before run_async so a bad config is one clear
     # `Error:` line + exit 2, not a traceback from inside the lifespan (D7).
@@ -198,6 +214,14 @@ def main(
                 cfg.credentials = _SIGNED_IN
         cfg.validate()
         parse_toolsets(os.getenv("MCP_TOOLSETS"))
+        if os.getenv("MCP_TOOLS") or os.getenv("MCP_EXCLUDE_TOOLS"):
+            validate_tool_selection(
+                asyncio.run(mcp.local_provider.list_tools()),
+                os.getenv("MCP_TOOLSETS"),
+                os.getenv("MCP_TOOLS"),
+                os.getenv("MCP_EXCLUDE_TOOLS"),
+                read_only=cfg.read_only,
+            )
     except ValueError as e:
         click.echo(f"Error: {e}", err=True)
         ctx.exit(2)

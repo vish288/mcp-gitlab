@@ -23,9 +23,11 @@ from mcp_gitlab import main
 from mcp_gitlab.servers import prompts, resources  # noqa: F401 — registers decorators
 from mcp_gitlab.servers.gitlab import (
     TOOLSET_GROUPS,
+    ToolSelectionError,
     UnknownToolsetError,
     mcp,
     parse_toolsets,
+    validate_tool_selection,
 )
 
 # Non-domain tags every tool carries; the remainder is its one or two domain tags.
@@ -57,10 +59,16 @@ _PROMPTS = 6
 
 
 async def _boot(
-    monkeypatch, toolsets: str | None, *, read_only: bool = False
+    monkeypatch,
+    toolsets: str | None,
+    *,
+    read_only: bool = False,
+    tools: str | None = None,
+    exclude: str | None = None,
 ) -> tuple[set[str], int, int]:
-    """Boot ``mcp`` through a real client with the given MCP_TOOLSETS / MCP_READ_ONLY env and
-    return (tool names, resource count, prompt count), restoring visibility afterwards."""
+    """Boot ``mcp`` through a real client with the given MCP_TOOLSETS / MCP_TOOLS /
+    MCP_EXCLUDE_TOOLS / MCP_READ_ONLY env and return (tool names, resource count, prompt
+    count), restoring visibility afterwards."""
     monkeypatch.setenv("GITLAB_URL", "https://gitlab.example.com")
     monkeypatch.setenv("GITLAB_TOKEN", "test-token")
     monkeypatch.delenv("GITLAB_READ_ONLY", raising=False)
@@ -68,6 +76,10 @@ async def _boot(
     monkeypatch.delenv("MCP_TOOLSETS", raising=False)
     if toolsets is not None:
         monkeypatch.setenv("MCP_TOOLSETS", toolsets)
+    if tools is not None:
+        monkeypatch.setenv("MCP_TOOLS", tools)
+    if exclude is not None:
+        monkeypatch.setenv("MCP_EXCLUDE_TOOLS", exclude)
     if read_only:
         monkeypatch.setenv("MCP_READ_ONLY", "true")
     tx = len(mcp._transforms)
@@ -190,3 +202,130 @@ def test_cli_unknown_toolset_exits_2():
     assert result.exit_code == 2
     assert "bogus" in result.output
     assert "code" in result.output
+
+
+# ── MCP_TOOLS / MCP_EXCLUDE_TOOLS: filtering by tool name (workbench-backlog#80) ──────
+#
+# Order: the MCP_TOOLSETS selection, narrowed to MCP_TOOLS when set, minus MCP_EXCLUDE_TOOLS;
+# MCP_READ_ONLY still hides write tools last. A valid name the earlier steps already removed
+# has no effect. An unknown name, or a selection that lists no tool, exits 2.
+
+_GET_MR, _LIST_MRS, _MERGE_MR = "gitlab_get_mr", "gitlab_list_mrs", "gitlab_merge_mr"
+_GET_ISSUE, _CREATE_ISSUE = "gitlab_get_issue", "gitlab_create_issue"
+
+
+async def test_tools_include_only(monkeypatch):
+    tools, res, prm = await _boot(monkeypatch, None, tools=f" {_GET_MR} , {_LIST_MRS} ,")
+    assert tools == {_GET_MR, _LIST_MRS}
+    assert (res, prm) == (_RESOURCES, _PROMPTS)
+
+
+async def test_exclude_only(monkeypatch):
+    tools, res, prm = await _boot(monkeypatch, None, exclude=f"{_GET_MR}, {_MERGE_MR}")
+    assert len(tools) == _ALL_TOOLS - 2
+    assert not tools & {_GET_MR, _MERGE_MR}
+    assert (res, prm) == (_RESOURCES, _PROMPTS)
+
+
+async def test_include_and_exclude_exclude_wins(monkeypatch):
+    tools, _, _ = await _boot(
+        monkeypatch,
+        None,
+        tools=f"{_GET_MR},{_LIST_MRS},{_MERGE_MR}",
+        exclude=f"{_LIST_MRS},{_MERGE_MR}",
+    )
+    assert tools == {_GET_MR}
+
+
+async def test_tools_narrow_toolsets_to_the_intersection(monkeypatch):
+    """_GET_MR is valid but outside `issues`, so it has no effect (not an error)."""
+    tools, res, prm = await _boot(monkeypatch, "issues", tools=f"{_GET_ISSUE},{_GET_MR}")
+    assert tools == {_GET_ISSUE}
+    assert (res, prm) == (_RESOURCES, _PROMPTS)
+
+
+async def test_exclude_trims_toolsets(monkeypatch):
+    tools, _, _ = await _boot(monkeypatch, "issues", exclude=f"{_CREATE_ISSUE},{_GET_MR}")
+    assert len(tools) == _EXPECTED["issues"][0] - 1
+    assert _CREATE_ISSUE not in tools
+
+
+async def test_tools_with_read_only_still_hides_writes(monkeypatch):
+    tools, _, _ = await _boot(
+        monkeypatch, None, tools=f"{_GET_ISSUE},{_CREATE_ISSUE}", read_only=True
+    )
+    assert tools == {_GET_ISSUE}
+
+
+async def test_blank_name_lists_change_nothing(monkeypatch):
+    """Unset, empty and separator-only values: every tool listed, in the same order."""
+    names = []
+    for tools_env, exclude_env in [(None, None), ("", ""), ("  ", " , ")]:
+        monkeypatch.setenv("GITLAB_URL", "https://gitlab.example.com")
+        monkeypatch.setenv("GITLAB_TOKEN", "test-token")
+        for var, value in (("MCP_TOOLS", tools_env), ("MCP_EXCLUDE_TOOLS", exclude_env)):
+            if value is None:
+                monkeypatch.delenv(var, raising=False)
+            else:
+                monkeypatch.setenv(var, value)
+        tx = len(mcp._transforms)
+        try:
+            async with Client(mcp) as client:
+                names.append([t.name for t in await client.list_tools()])
+        finally:
+            del mcp._transforms[tx:]
+    assert len(names[0]) == _ALL_TOOLS
+    assert names[0] == names[1] == names[2]
+
+
+async def _registered_tools():
+    return await mcp.local_provider.list_tools()
+
+
+@pytest.mark.parametrize(
+    ("include", "exclude", "bad"),
+    [("gitlab_nope", None, "gitlab_nope"), (None, f"{_GET_MR}, gitlab_gone", "gitlab_gone")],
+)
+async def test_validate_unknown_name_raises_naming_it(include, exclude, bad):
+    with pytest.raises(ToolSelectionError) as exc:
+        validate_tool_selection(await _registered_tools(), None, include, exclude, read_only=False)
+    assert bad in str(exc.value)
+    assert _GET_MR not in str(exc.value)
+
+
+async def test_validate_empty_selection_raises():
+    tools = await _registered_tools()
+    every = ",".join(t.name for t in tools)
+    for kwargs in (
+        {"toolsets": "issues", "include": _GET_MR, "exclude": None, "read_only": False},
+        {"toolsets": None, "include": None, "exclude": every, "read_only": False},
+        {"toolsets": None, "include": _CREATE_ISSUE, "exclude": None, "read_only": True},
+    ):
+        with pytest.raises(ToolSelectionError, match="no tools"):
+            validate_tool_selection(tools, **kwargs)
+
+
+async def test_validate_valid_selection_passes():
+    validate_tool_selection(
+        await _registered_tools(), "issues", f"{_GET_ISSUE},{_GET_MR}", None, read_only=True
+    )
+
+
+@pytest.mark.parametrize(
+    ("argv", "expected"),
+    [
+        (["--tools", f"{_GET_MR},bogus_tool"], "bogus_tool"),
+        (["--exclude-tools", "other_bogus"], "other_bogus"),
+        (["--toolsets", "issues", "--tools", _GET_MR], "no tools"),
+        (["--read-only", "--tools", _CREATE_ISSUE], "no tools"),
+    ],
+)
+def test_cli_bad_tool_selection_exits_2(argv, expected):
+    with patch.dict(
+        "os.environ",
+        {"GITLAB_URL": "https://gitlab.example.com", "GITLAB_TOKEN": "t"},
+        clear=False,
+    ):
+        result = CliRunner().invoke(main, argv)
+    assert result.exit_code == 2
+    assert expected in result.output

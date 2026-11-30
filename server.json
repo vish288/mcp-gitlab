@@ -64,6 +64,20 @@
           "isSecret": false
         },
         {
+          "name": "MCP_TOOLS",
+          "description": "Comma list of tool names to expose, exactly as in tools/list (e.g. gitlab_get_mr,gitlab_list_mrs); unset lists every tool the toolsets allow. Applied after MCP_TOOLSETS; unknown names exit 2",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false
+        },
+        {
+          "name": "MCP_EXCLUDE_TOOLS",
+          "description": "Comma list of tool names to hide, exactly as in tools/list; applied after MCP_TOOLSETS and MCP_TOOLS. Unknown names, or a selection that leaves no tools, exit 2",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false
+        },
+        {
           "name": "GITLAB_AUTH",
           "description": "Authentication mode: token (default) or oauth (OAuth 2.1 proxy; streamable-http only)",
           "isRequired": false,
@@ -152,6 +166,20 @@
         {
           "name": "MCP_TOOLSETS",
           "description": "Comma list of tool groups to expose (code, review, ci, issues, release, admin); unset or 'all' lists every tool. Shrinks tools/list for clients with a tool budget; MCP_READ_ONLY still applies after the selection",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false
+        },
+        {
+          "name": "MCP_TOOLS",
+          "description": "Comma list of tool names to expose, exactly as in tools/list (e.g. gitlab_get_mr,gitlab_list_mrs); unset lists every tool the toolsets allow. Applied after MCP_TOOLSETS; unknown names exit 2",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false
+        },
+        {
+          "name": "MCP_EXCLUDE_TOOLS",
+          "description": "Comma list of tool names to hide, exactly as in tools/list; applied after MCP_TOOLSETS and MCP_TOOLS. Unknown names, or a selection that leaves no tools, exit 2",
           "isRequired": false,
           "format": "string",
           "isSecret": false

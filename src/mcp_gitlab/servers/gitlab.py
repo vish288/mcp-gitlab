@@ -9,7 +9,7 @@ import json
 import logging
 import os
 import re
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from importlib.metadata import version
 from typing import Annotated, Any, Literal
@@ -20,7 +20,7 @@ import httpx
 from fastmcp import Context, FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.server.dependencies import get_access_token
-from fastmcp.tools import ToolResult
+from fastmcp.tools import Tool, ToolResult
 from mcp.types import Icon, TextContent
 from pydantic import Field
 from starlette.requests import Request
@@ -132,20 +132,77 @@ def parse_toolsets(raw: str | None) -> set[str] | None:
     return tags
 
 
-def _apply_toolsets(server: FastMCP, raw: str | None) -> None:
-    """Allowlist tools for the selected toolsets, keeping every resource and prompt.
+class ToolSelectionError(ValueError):
+    """MCP_TOOLS / MCP_EXCLUDE_TOOLS named an unknown tool, or the selection lists no tool."""
 
-    fastmcp 4.1.6: ``enable(tags=..., only=True)`` switches to allowlist mode over *all*
+
+def parse_tool_names(raw: str | None) -> set[str]:
+    """Split MCP_TOOLS / MCP_EXCLUDE_TOOLS: comma-separated, trimmed, case-sensitive, no blanks."""
+    return {n.strip() for n in (raw or "").split(",") if n.strip()}
+
+
+def validate_tool_selection(
+    tools: Sequence[Tool],
+    toolsets: str | None,
+    include: str | None,
+    exclude: str | None,
+    *,
+    read_only: bool,
+) -> None:
+    """Startup check for MCP_TOOLSETS + MCP_TOOLS + MCP_EXCLUDE_TOOLS.
+
+    Raises ``UnknownToolsetError`` / ``ToolSelectionError`` (both ``ValueError``) for an
+    unknown group, an unknown tool name in either list, or a selection that leaves no tool
+    listed. A valid name that the toolsets or read-only selection already removes is not an
+    error: it just has no effect, as ``_apply_toolsets`` composes the three by intersection.
+    """
+    tags = parse_toolsets(toolsets)
+    inc, exc = parse_tool_names(include), parse_tool_names(exclude)
+    if not inc and not exc:
+        return
+    known = {t.name for t in tools}
+    for var, names in (("MCP_TOOLS", inc), ("MCP_EXCLUDE_TOOLS", exc)):
+        if unknown := sorted(names - known):
+            msg = f"Unknown {var} tool name(s): {', '.join(unknown)} (names as in tools/list)"
+            raise ToolSelectionError(msg)
+    if not any(
+        (tags is None or t.tags & tags)
+        and (not inc or t.name in inc)
+        and t.name not in exc
+        and not (read_only and "write" in t.tags)
+        for t in tools
+    ):
+        msg = "MCP_TOOLSETS / MCP_TOOLS / MCP_EXCLUDE_TOOLS / read-only leave no tools listed"
+        raise ToolSelectionError(msg)
+
+
+def _apply_toolsets(
+    server: FastMCP,
+    raw: str | None,
+    include: str | None = None,
+    exclude: str | None = None,
+) -> None:
+    """Allowlist tools for the selected toolsets and tool names, keeping resources and prompts.
+
+    Order: the toolsets allowlist, intersected with ``MCP_TOOLS`` when set (one ``enable``
+    carrying both criteria matches their intersection), then ``MCP_EXCLUDE_TOOLS`` removes
+    names (a later ``disable`` wins).
+
+    fastmcp 4.1.6: ``enable(..., only=True)`` switches to allowlist mode over *all*
     component types, so resources and prompts would vanish; the chained
     ``enable(components=...)`` re-lists every resource/template/prompt. This runs before the
     read-only ``disable(tags={"write"})`` so the lock stays the last word — an allowlisted
-    group still carries its write tools until the lock removes them. A no-op when no toolset
-    is selected, so the default server is untouched.
+    group still carries its write tools until the lock removes them. A no-op when nothing is
+    selected, so the default server is untouched.
     """
     tags = parse_toolsets(raw)
-    if tags is None:
-        return
-    server.enable(tags=tags, only=True).enable(components={"resource", "template", "prompt"})
+    inc, exc = parse_tool_names(include), parse_tool_names(exclude)
+    if tags is not None or inc:
+        server.enable(
+            tags=tags, names=inc or None, components={"tool"} if inc else None, only=True
+        ).enable(components={"resource", "template", "prompt"})
+    if exc:
+        server.disable(names=exc, components={"tool"})
 
 
 @asynccontextmanager
@@ -160,7 +217,19 @@ async def lifespan(server: FastMCP) -> AsyncIterator[dict[str, Any]]:
     config.validate()
     pkg_version = version("mcp-gitlab")
     _log.info("mcp-gitlab %s starting", pkg_version)
-    _apply_toolsets(server, os.getenv("MCP_TOOLSETS"))
+    toolsets, include, exclude = (
+        os.getenv("MCP_TOOLSETS"),
+        os.getenv("MCP_TOOLS"),
+        os.getenv("MCP_EXCLUDE_TOOLS"),
+    )
+    validate_tool_selection(
+        await server.local_provider.list_tools(),
+        toolsets,
+        include,
+        exclude,
+        read_only=config.read_only,
+    )
+    _apply_toolsets(server, toolsets, include, exclude)
     if config.read_only:
         _log.info("GitLab: %s", config.url)
         _lock_read_only(server, sources=read_only_sources("GITLAB_READ_ONLY"))

@@ -34,6 +34,8 @@ def _no_ambient_read_only(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("MCP_READ_ONLY", raising=False)
     monkeypatch.delenv("GITLAB_READ_ONLY", raising=False)
     monkeypatch.delenv("MCP_TOOLSETS", raising=False)
+    monkeypatch.delenv("MCP_TOOLS", raising=False)
+    monkeypatch.delenv("MCP_EXCLUDE_TOOLS", raising=False)
 
 
 @pytest.fixture

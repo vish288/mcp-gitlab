@@ -112,7 +112,7 @@ sources (any locking one wins; a falsy value never unlocks and logs a WARNING; a
 value fails closed), and the lifespan calls `_lock_read_only(server)`, which
 `server.disable(tags={"write"})` so write tools and write-workflow prompts drop out of
 `tools/list`/`prompts/list` and `tools/call` on them returns "Unknown tool". The lock is
-computed once and never cleared; the only `enable` call in `src/` is the `MCP_TOOLSETS`
+computed once and never cleared; the only `enable` call in `src/` is the `MCP_TOOLSETS` / `MCP_TOOLS`
 allowlist (`_apply_toolsets`), which runs before the lock and never names the `write` tag, so
 the lock stays the last word. The lock is unconditional on auth mode (oauth also hides by
 tag); the per-user `read_api` scope refusal in `_check_write` stays call-time. Every write
@@ -174,6 +174,16 @@ asserts every raw domain tag belongs to exactly one group and only those five to
 `review,ci` (46) and `code,review` (40) reach or pass Cursor's 40-tool warning; every single group
 stays under it.
 
+`MCP_TOOLS` / `--tools` (include) and `MCP_EXCLUDE_TOOLS` / `--exclude-tools` (exclude) filter by
+tool name, exactly as in `tools/list` (comma-separated, whitespace ignored, case-sensitive; unset
+or empty means no filtering). Order: the `MCP_TOOLSETS` allowlist, intersected with `MCP_TOOLS`
+(one `enable(tags=..., names=..., only=True)` carries both criteria), then `disable(names=...)` for
+`MCP_EXCLUDE_TOOLS`, then the read-only lock. All of it lives in `_apply_toolsets`.
+`validate_tool_selection` (CLI before `run_async`, and the lifespan) rejects an unknown name in
+either list and a selection that leaves no tool listed, counting the read-only lock; both exit 2
+(`ToolSelectionError`). A valid name already removed by the toolsets or read-only selection is
+not an error. With both variables unset the server is untouched.
+
 ## Common Workflows
 
 - **Code review**: `gitlab_list_mrs` → `gitlab_mr_changes` → `gitlab_list_mr_discussions` → `gitlab_add_mr_note` or `gitlab_create_mr_discussion` → `gitlab_resolve_discussion`
@@ -208,6 +218,8 @@ plus an assistant acknowledgment.
 | `GITLAB_READ_ONLY` | no | `false` | Truthy (or unrecognised) locks the server read-only: the write tools are not listed and are refused before any API call |
 | `MCP_READ_ONLY` | no | `false` | Same as `GITLAB_READ_ONLY`; shared name across the mcp-* servers. Either being truthy locks read-only, and nothing turns it off at runtime |
 | `MCP_TOOLSETS` | no | all | Comma list of tool groups (`code`, `review`, `ci`, `issues`, `release`, `admin`); unset or `all` lists every tool. Validated at startup (unknown name exits 2); `MCP_READ_ONLY` applies after the selection |
+| `MCP_TOOLS` | no | all | Comma list of tool names to keep, as in `tools/list`; narrows the `MCP_TOOLSETS` selection. Unknown name exits 2 |
+| `MCP_EXCLUDE_TOOLS` | no | none | Comma list of tool names to drop, applied after `MCP_TOOLSETS` and `MCP_TOOLS`. Unknown name, or a selection that leaves no tools, exits 2 |
 | `GITLAB_TIMEOUT` | no | `30` | Request timeout in seconds |
 | `GITLAB_SSL_VERIFY` | no | `true` | `false`/`0`/`no` skips verification — self-signed certs only |
 | `GITLAB_AUTH` | no | `token` | `token` (PAT from env) or `oauth` (OAuth 2.1 proxy to GitLab; `streamable-http` only) |
@@ -224,7 +236,7 @@ The server reads the token from the first of `GITLAB_TOKEN`, `GITLAB_PAT`,
 `read_api` for read-only deployments. The server never persists an env token. Stored OAuth
 credentials live in `~/.config/mcp-gitlab/credentials.json`.
 
-CLI flags override env: `--gitlab-url`, `--read-only`, `--toolsets`, plus
+CLI flags override env: `--gitlab-url`, `--read-only`, `--toolsets`, `--tools`, `--exclude-tools`, plus
 `--transport {stdio,sse,streamable-http}` with `--host` (default `127.0.0.1`) and `--port`
 (default `8000`); host/port apply only to non-stdio transports (`--gitlab-token` is deprecated
 and hidden from `--help`; it still works and warns on stderr — set `GITLAB_TOKEN` instead). The
