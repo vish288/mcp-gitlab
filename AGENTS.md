@@ -13,7 +13,9 @@ clients. Built on FastMCP 4.x and the MCP Python SDK 2.x. Verified over `stdio` 
 Transports: `stdio` (default), `streamable-http` (recommended for remote), and `sse`. The
 2026-07-28 specification deprecates `sse`, so the server prints a warning when you use it. The
 server uses no roots, sampling, logging, elicitation, or resource subscriptions, so the
-2026-07-28 deprecations do not affect it.
+2026-07-28 deprecations do not affect it. The server disables `subscriptions/listen` and advertises
+`listChanged` and `resources.subscribe` as false, because its tool, prompt, and resource lists never
+change after startup.
 
 Authorization: with `--auth oauth` (streamable-http only) the server is an MCP 2026-07-28 resource
 server and OAuth proxy in front of GitLab (RFC 9728 PRM, RFC 8414 AS metadata, PKCE S256, per-user

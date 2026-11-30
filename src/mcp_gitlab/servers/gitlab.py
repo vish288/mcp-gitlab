@@ -15,6 +15,7 @@ from importlib.metadata import version
 from typing import Annotated, Any, Literal
 from urllib.parse import quote
 
+import fastmcp
 import httpx
 from fastmcp import Context, FastMCP
 from fastmcp.exceptions import ToolError
@@ -173,6 +174,11 @@ async def lifespan(server: FastMCP) -> AsyncIterator[dict[str, Any]]:
     finally:
         await client.close()
 
+
+# The tool/prompt/resource lists are fixed at startup and there are no resource subscriptions, so
+# do not advertise listChanged/subscribe (fastmcp >= 4.2.5 turns subscriptions/listen on by
+# default). Read during FastMCP() construction, so this must stay above it.
+fastmcp.settings.enable_subscriptions_listen = False
 
 mcp = FastMCP(
     name="GitLab MCP Server",

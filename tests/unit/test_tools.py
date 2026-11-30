@@ -2142,6 +2142,18 @@ class TestStoredCredentialScope:
             assert created["id"] == 5
 
 
+class TestNoListenCapabilities:
+    """fastmcp >= 4.2.5 turns subscriptions/listen on by default; the server turns it off."""
+
+    async def test_list_changed_and_subscribe_not_advertised(self):
+        async with _creds_tool_client(["api"]) as (client, _):
+            caps = client.server_capabilities
+            assert caps is not None
+            assert not (caps.tools and caps.tools.list_changed)
+            assert not (caps.prompts and caps.prompts.list_changed)
+            assert not (caps.resources and caps.resources.subscribe)
+
+
 class TestLifespanPrecedence:
     """R4 precedence matrix, exercised through the real lifespan."""
 
