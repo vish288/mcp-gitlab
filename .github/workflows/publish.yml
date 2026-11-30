@@ -30,7 +30,7 @@ permissions: {}
 
 jobs:
   prepare:
-    uses: vish288/.github/.github/workflows/publish-prepare.yml@dc5dc3596ee1ad2931a147da13148c7b80437e24 # v1.6.2
+    uses: vish288/.github/.github/workflows/publish-prepare.yml@565176949ef5dbf6d5dbeadf6a020b2df9c393cb # v1.6.3
     with:
       dry_run: ${{ inputs.dry_run }}
     permissions:
@@ -68,7 +68,7 @@ jobs:
   finish:
     needs: [prepare, pypi]
     if: ${{ !cancelled() && !inputs.dry_run && (needs.prepare.outputs.pypi == 'done' || needs.pypi.result == 'success') }}
-    uses: vish288/.github/.github/workflows/publish-finish.yml@dc5dc3596ee1ad2931a147da13148c7b80437e24 # v1.6.2
+    uses: vish288/.github/.github/workflows/publish-finish.yml@565176949ef5dbf6d5dbeadf6a020b2df9c393cb # v1.6.3
     with:
       dry_run: ${{ inputs.dry_run }}
       fail_at: ${{ inputs.fail_at }}
