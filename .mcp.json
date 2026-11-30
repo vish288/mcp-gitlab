@@ -3,7 +3,7 @@
     "gitlab": {
       "command": "uvx",
       "args": [
-        "mcp-gitlab@0.25.1"
+        "mcp-gitlab@0.25.2"
       ],
       "env": {
         "GITLAB_TOKEN": "${user_config.gitlab_token}",

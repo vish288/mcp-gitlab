@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.25.2] - 2026-11-30
+
+### Bug Fixes
+- fix: disable subscriptions/listen so capabilities match behaviour (7dcc52e)
+
+### Chores
+- chore(deps): weekly patch 2026-11-29 (2b8b5bd)
+
+
 ## [0.25.1] - 2026-11-23
 
 ### Features
