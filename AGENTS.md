@@ -114,7 +114,9 @@ value fails closed), and the lifespan calls `_lock_read_only(server)`, which
 `tools/list`/`prompts/list` and `tools/call` on them returns "Unknown tool". The lock is
 computed once and never cleared; the only `enable` call in `src/` is the `MCP_TOOLSETS` / `MCP_TOOLS`
 allowlist (`_apply_toolsets`), which runs before the lock and never names the `write` tag, so
-the lock stays the last word. The lock is unconditional on auth mode (oauth also hides by
+the lock stays the last word. `_lock_read_only` appends its `disable` on every lifespan entry
+(only the instructions sentence is added once), so a re-entered lifespan keeps the lock after the
+fresh allowlist. The lock is unconditional on auth mode (oauth also hides by
 tag); the per-user `read_api` scope refusal in `_check_write` stays call-time. Every write
 tool MUST still call `_check_write(ctx)` (via `@tool_result(write=True)`, or inline as
 `gitlab_merge_mr_sequence` does) as defence in depth.

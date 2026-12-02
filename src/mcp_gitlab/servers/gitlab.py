@@ -77,12 +77,13 @@ def _lock_read_only(server: FastMCP, *, sources: list[str] | None = None) -> Non
     code only, and this server never calls them (a src-scan test enforces that). The lock
     is unconditional on auth mode (oauth also hides by tag); the per-user ``read_api`` scope
     refusal in ``_check_write`` stays call-time. ``_check_write`` itself stays as defence in
-    depth. Idempotent off the appended instructions sentence so a re-entered lifespan (tests)
-    does not stack transforms — no separate module flag to reset.
+    depth. The ``disable`` is appended on every call, so a re-entered lifespan puts it after
+    the fresh ``_apply_toolsets`` allowlist (a later transform wins); a duplicate ``disable`` is
+    harmless. Only the instructions sentence is added once, keyed off its own text.
     """
+    server.disable(tags={"write"})
     if _LOCK_SUFFIX in (server.instructions or ""):
         return
-    server.disable(tags={"write"})
     server.instructions = (server.instructions or "") + _LOCK_SUFFIX
     named = f" ({', '.join(sources)})" if sources else ""
     _log.info("read-only: LOCKED%s — write tools and prompts hidden", named)

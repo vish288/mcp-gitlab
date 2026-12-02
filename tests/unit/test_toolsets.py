@@ -257,6 +257,37 @@ async def test_tools_with_read_only_still_hides_writes(monkeypatch):
     assert tools == {_GET_ISSUE}
 
 
+@pytest.mark.parametrize(
+    ("toolsets", "tools"),
+    [(None, f"{_GET_ISSUE},{_CREATE_ISSUE}"), ("issues", None)],
+    ids=["MCP_TOOLS", "MCP_TOOLSETS"],
+)
+async def test_read_only_survives_a_re_entered_lifespan(monkeypatch, toolsets, tools):
+    """Entering the lifespan twice on one server must not let the second allowlist land after
+    the first read-only disable: the lock is re-appended last on every entry."""
+    monkeypatch.setenv("GITLAB_URL", "https://gitlab.example.com")
+    monkeypatch.setenv("GITLAB_TOKEN", "test-token")
+    monkeypatch.setenv("MCP_READ_ONLY", "true")
+    for var, value in (("MCP_TOOLSETS", toolsets), ("MCP_TOOLS", tools)):
+        if value is None:
+            monkeypatch.delenv(var, raising=False)
+        else:
+            monkeypatch.setenv(var, value)
+    tx = len(mcp._transforms)
+    instructions = mcp.instructions
+    try:
+        for _ in range(2):
+            async with Client(mcp) as client:
+                listed = {t.name for t in await client.list_tools()}
+        assert _GET_ISSUE in listed
+        assert _CREATE_ISSUE not in listed
+        write_names = {t.name for t in await _registered_tools() if "write" in t.tags}
+        assert not listed & write_names
+    finally:
+        del mcp._transforms[tx:]
+        mcp.instructions = instructions
+
+
 async def test_blank_name_lists_change_nothing(monkeypatch):
     """Unset, empty and separator-only values: every tool listed, in the same order."""
     names = []
