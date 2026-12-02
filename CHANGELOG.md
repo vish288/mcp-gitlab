@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.26.0] - 2026-12-02
+
+### Features
+- feat(config): filter tools by name with MCP_TOOLS and MCP_EXCLUDE_TOOLS (bd9feeb)
+
+### Bug Fixes
+- fix: keep the read-only lock last when the lifespan is re-entered (ad495f5)
+
+### Documentation
+- docs: drop hard-coded test count from AGENTS.md (80ce2b2)
+
+### Chores
+- chore(deps): bump cachetools to 8.0.4 (76a1212)
+- chore(fleet): template v1.6.3 (7d5f7ad)
+
+
 ## [0.25.2] - 2026-11-30
 
 ### Bug Fixes
