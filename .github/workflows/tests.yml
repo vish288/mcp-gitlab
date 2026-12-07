@@ -5,7 +5,7 @@ permissions:
   contents: read
 jobs:
   test:
-    uses: vish288/.github/.github/workflows/tests.yml@565176949ef5dbf6d5dbeadf6a020b2df9c393cb # v1.6.3
+    uses: vish288/.github/.github/workflows/tests.yml@8898184c689ee85401b36aada0eba358187220ca # v1.7.0
     with:
       coverage_min: 98
       service: mcp-gitlab
